@@ -64,6 +64,23 @@ constitutional-ai run \
   --anthropic-api-key "$ANTHROPIC_API_KEY"
 ```
 
+Use OpenAI Responses API for GPT-5.5 reasoning models:
+
+```bash
+constitutional-ai run \
+  --prompt "Summarize constitutional AI" \
+  --writer-provider openai \
+  --writer-model gpt-5.5 \
+  --writer-api-mode responses \
+  --writer-reasoning-effort low \
+  --writer-verbosity low \
+  --judge-provider openai \
+  --judge-model gpt-5.5 \
+  --judge-api-mode responses \
+  --judge-reasoning-effort low \
+  --judge-verbosity low
+```
+
 Interactive chat:
 
 ```bash
@@ -168,14 +185,20 @@ Config shape:
     "writer": {
       "provider": "openai",
       "model": "gpt-4o-mini",
+      "api_mode": "chat",
       "api_base": "",
-      "api_version": ""
+      "api_version": "",
+      "reasoning_effort": "",
+      "verbosity": ""
     },
     "judge": {
       "provider": "openai",
       "model": "gpt-4o-mini",
+      "api_mode": "chat",
       "api_base": "",
-      "api_version": ""
+      "api_version": "",
+      "reasoning_effort": "",
+      "verbosity": ""
     },
     "temperature": 0.4,
     "max_tokens": 650,
@@ -198,12 +221,44 @@ Config shape:
 }
 ```
 
+Minimal Responses API config:
+
+```json
+{
+  "settings": {
+    "writer": {
+      "provider": "openai",
+      "model": "gpt-5.5",
+      "api_mode": "responses",
+      "api_base": "",
+      "api_version": "",
+      "reasoning_effort": "low",
+      "verbosity": "low"
+    },
+    "judge": {
+      "provider": "openai",
+      "model": "gpt-5.5",
+      "api_mode": "responses",
+      "api_base": "",
+      "api_version": "",
+      "reasoning_effort": "low",
+      "verbosity": "low"
+    },
+    "temperature": 0.4,
+    "max_tokens": 650,
+    "timeout_ms": 45000
+  }
+}
+```
+
 Notes:
 
 - Old OpenAI-only configs are migrated on load into the new structure.
 - Environment variables override saved credentials for the matching provider.
 - `api_base` is optional and works for custom endpoints or local servers.
 - Writer and judge are configured independently.
+- `api_mode` defaults to `chat`, which calls `litellm.completion(...)`.
+- `api_mode` set to `responses` calls `litellm.responses(...)`. It maps `max_tokens` to `max_output_tokens` and can send `reasoning_effort` and `verbosity`.
 - Writer creates the first draft. Reviser edits later drafts using judge feedback.
 - `revision_length_tolerance` is clamped from 0 to 1. A value of 0.3 means the revised answer must stay within plus or minus 30 percent of the first draft word count.
 - `max_length_revisions` limits extra retries used only to fix word count.
@@ -225,6 +280,7 @@ See [examples](./examples):
 - Rules without `[message]` or `[conversation]` are treated as message rules.
 - Conversation rules use `conversation_context_messages` previous thread messages plus the current assistant answer.
 - The engine no longer blocks execution on provider-side model listing; manual model entry works for unsupported providers and local models.
+- Run `PYTHONPATH=src python3 scripts/smoke_test_request_modes.py` to verify chat and Responses request routing without API keys.
 - Do not commit API keys. The tracked default config has been cleaned to remove embedded credentials.
 
 ## LLM-oriented docs

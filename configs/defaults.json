@@ -14,14 +14,20 @@
     "writer": {
       "provider": "openai",
       "model": "gpt-4o-mini",
+      "api_mode": "chat",
       "api_base": "",
-      "api_version": ""
+      "api_version": "",
+      "reasoning_effort": "",
+      "verbosity": ""
     },
     "judge": {
       "provider": "openai",
       "model": "gpt-4o-mini",
+      "api_mode": "chat",
       "api_base": "",
-      "api_version": ""
+      "api_version": "",
+      "reasoning_effort": "",
+      "verbosity": ""
     },
     "temperature": 0.4,
     "max_tokens": 650,

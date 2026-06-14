@@ -47,6 +47,7 @@ PROVIDER_CREDENTIAL_FIELDS = {
 PROVIDERS_WITH_OPTIONAL_KEYS = {"ollama", "lm_studio"}
 DEFAULT_PROVIDER = "openai"
 DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
+API_MODES = {"chat", "responses"}
 
 
 def normalize_api_base(value: str) -> str:
@@ -85,6 +86,14 @@ def normalize_model_name(provider: str, value: Any) -> str:
     if model.startswith(prefix):
         return model[len(prefix) :]
     return model
+
+
+def normalize_api_mode(value: Any) -> str:
+    """Return the LiteLLM API mode for model calls."""
+    api_mode = str(value or "chat").strip().lower()
+    if api_mode not in API_MODES:
+        raise ValueError("Invalid api_mode: use 'chat' or 'responses'.")
+    return api_mode
 
 
 def build_litellm_model(provider: str, model: str) -> str:
@@ -150,8 +159,11 @@ class ModelSettings:
 
     provider: str = DEFAULT_PROVIDER
     model: str = DEFAULT_OPENAI_MODEL
+    api_mode: str = "chat"
     api_base: str = ""
     api_version: str = ""
+    reasoning_effort: str = ""
+    verbosity: str = ""
 
     @staticmethod
     def from_mapping(value: dict[str, Any] | None, *, default_provider: str = DEFAULT_PROVIDER) -> "ModelSettings":
@@ -160,8 +172,11 @@ class ModelSettings:
         return ModelSettings(
             provider=provider,
             model=normalize_model_name(provider, value.get("model", DEFAULT_OPENAI_MODEL if provider == "openai" else "")),
+            api_mode=normalize_api_mode(value.get("api_mode", "chat")),
             api_base=normalize_api_base(str(value.get("api_base", "") or "")),
             api_version=str(value.get("api_version", "") or "").strip(),
+            reasoning_effort=str(value.get("reasoning_effort", "") or "").strip().lower(),
+            verbosity=str(value.get("verbosity", "") or "").strip().lower(),
         )
 
     def litellm_model(self) -> str:

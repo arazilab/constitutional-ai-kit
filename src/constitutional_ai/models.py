@@ -56,10 +56,15 @@ class UsageStats:
         """Parse usage fields from an API response payload."""
         if not isinstance(value, dict):
             return UsageStats()
+        prompt_tokens = value.get("prompt_tokens", value.get("input_tokens", 0))
+        completion_tokens = value.get("completion_tokens", value.get("output_tokens", 0))
+        total_tokens = value.get("total_tokens", 0)
+        if not total_tokens:
+            total_tokens = int(prompt_tokens or 0) + int(completion_tokens or 0)
         return UsageStats(
-            prompt_tokens=int(value.get("prompt_tokens", 0) or 0),
-            completion_tokens=int(value.get("completion_tokens", 0) or 0),
-            total_tokens=int(value.get("total_tokens", 0) or 0),
+            prompt_tokens=int(prompt_tokens or 0),
+            completion_tokens=int(completion_tokens or 0),
+            total_tokens=int(total_tokens or 0),
         )
 
     def add(self, other: "UsageStats") -> None:

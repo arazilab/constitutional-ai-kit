@@ -430,10 +430,32 @@
                           <label class="small" for="writer-provider">Provider</label>
                           <select id="writer-provider"></select>
                         </div>
+                        <div class="fieldGroup">
+                          <label class="small" for="writer-api-mode">API mode</label>
+                          <select id="writer-api-mode">
+                            <option value="chat">Chat completions</option>
+                            <option value="responses">Responses API</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div class="split">
                         <div class="fieldGroup" id="writer-api-version-group">
                           <label class="small" for="writer-api-version">API version</label>
                           <input id="writer-api-version" type="text" placeholder="Optional, mainly for Azure" />
                         </div>
+                        <div class="fieldGroup">
+                          <label class="small" for="writer-reasoning-effort">Reasoning effort</label>
+                          <input id="writer-reasoning-effort" type="text" placeholder="Optional, for Responses API" />
+                        </div>
+                      </div>
+                      <div class="fieldGroup">
+                        <label class="small" for="writer-verbosity">Verbosity</label>
+                        <select id="writer-verbosity">
+                          <option value="">Default</option>
+                          <option value="low">Low</option>
+                          <option value="medium">Medium</option>
+                          <option value="high">High</option>
+                        </select>
                       </div>
                       <div class="fieldGroup" id="writer-api-base-group">
                         <label class="small" for="writer-api-base">API base</label>
@@ -465,10 +487,32 @@
                           <label class="small" for="judge-provider">Provider</label>
                           <select id="judge-provider"></select>
                         </div>
+                        <div class="fieldGroup">
+                          <label class="small" for="judge-api-mode">API mode</label>
+                          <select id="judge-api-mode">
+                            <option value="chat">Chat completions</option>
+                            <option value="responses">Responses API</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div class="split">
                         <div class="fieldGroup" id="judge-api-version-group">
                           <label class="small" for="judge-api-version">API version</label>
                           <input id="judge-api-version" type="text" placeholder="Optional, mainly for Azure" />
                         </div>
+                        <div class="fieldGroup">
+                          <label class="small" for="judge-reasoning-effort">Reasoning effort</label>
+                          <input id="judge-reasoning-effort" type="text" placeholder="Optional, for Responses API" />
+                        </div>
+                      </div>
+                      <div class="fieldGroup">
+                        <label class="small" for="judge-verbosity">Verbosity</label>
+                        <select id="judge-verbosity">
+                          <option value="">Default</option>
+                          <option value="low">Low</option>
+                          <option value="medium">Medium</option>
+                          <option value="high">High</option>
+                        </select>
                       </div>
                       <div class="fieldGroup" id="judge-api-base-group">
                         <label class="small" for="judge-api-base">API base</label>

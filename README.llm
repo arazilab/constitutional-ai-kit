@@ -84,6 +84,7 @@ update_config_value(path: str | Path | None, key_path: str, value: Any) -> Path
   - provider credentials
   - separate writer endpoint settings
   - separate judge endpoint settings
+  - per-endpoint `api_mode`, `reasoning_effort`, and `verbosity`
   - runtime parameters such as temperature, token limit, execution mode, and time budget
   - revision length controls, `revision_length_tolerance` and `max_length_revisions`
 - Environment variables override saved credentials for the matching provider.
@@ -119,7 +120,11 @@ CLI interface for single-turn and interactive use.
 <context_4_function>
 constitutional-ai run --prompt "<text>" [--config PATH] [--rules-file PATH]
                       [--writer-provider PROVIDER] [--writer-model MODEL]
+                      [--writer-api-mode chat|responses]
+                      [--writer-reasoning-effort EFFORT] [--writer-verbosity low|medium|high]
                       [--judge-provider PROVIDER] [--judge-model MODEL]
+                      [--judge-api-mode chat|responses]
+                      [--judge-reasoning-effort EFFORT] [--judge-verbosity low|medium|high]
                       [--openai-api-key KEY] [--anthropic-api-key KEY] ...
                       [--execution-mode sequential|parallel]
                       [--parallel-max-iterations N] [--max-iteration-ms MS]
@@ -138,6 +143,7 @@ constitutional-ai config set --key <dotted.path> [--value <string> | --json-valu
 - `chat` maintains local conversation history and calls the same shared engine each turn.
 - Provider-specific credentials are explicit CLI flags, matching the config schema.
 - Config dotted paths now use nested settings such as `settings.writer.provider` and `settings.credentials.openai_api_key`.
+- `api_mode` defaults to `chat`. Set per-role `api_mode` to `responses` for OpenAI Responses API settings.
 </context_4_notes>
 </context_4>
 
@@ -162,6 +168,7 @@ POST /api/turn
 
 <context_5_notes>
 - The GUI has one `Settings` tab with internal left-nav sections: credentials, writer model, judge model, parameters, and system prompts.
+- Writer and judge settings include API mode, reasoning effort, and verbosity.
 - Parameters include revision length tolerance and maximum length retries.
 - `GET /api/config` returns redacted config plus credential source metadata.
 - `POST /api/config` merges and persists config updates.
@@ -198,6 +205,10 @@ list_models(
 
 <context_6_notes>
 - `chat_completion()` is the shared LiteLLM call path for writer, reviser, judge, and server test requests.
+- `api_mode="chat"` calls `litellm.completion(...)` and preserves the chat-completions payload.
+- `api_mode="responses"` calls `litellm.responses(...)`, sends messages as `input`, maps `max_tokens` to `max_output_tokens`, and can pass `reasoning={"effort": ...}` plus `text={"verbosity": ...}`.
+- Responses API output is normalized back into `CompletionResult.content`.
+- Responses API errors should include the model, API mode, and likely unsupported parameter.
 - `list_models()` uses LiteLLM `get_valid_models(check_provider_endpoint=True, custom_llm_provider=...)` when supported.
 - GUI falls back to manual text entry when model discovery is unsupported or returns no models.
 - Never log or return raw credentials.

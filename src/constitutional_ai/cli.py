@@ -56,7 +56,7 @@ def _apply_common_runtime_overrides(args: argparse.Namespace) -> dict[str, Any]:
             settings["credentials"][field_name] = value
 
     for role in ["writer", "judge"]:
-        for field_name in ["provider", "model", "api_base", "api_version"]:
+        for field_name in ["provider", "model", "api_mode", "api_base", "api_version", "reasoning_effort", "verbosity"]:
             value = getattr(args, f"{role}_{field_name}", None)
             if value is not None:
                 settings[role][field_name] = value
@@ -213,6 +213,13 @@ def _add_provider_flags(parser: argparse.ArgumentParser) -> None:
             help=f"Model name for the {role} role",
         )
         parser.add_argument(
+            f"--{role}-api-mode",
+            dest=f"{role}_api_mode",
+            choices=["chat", "responses"],
+            default=None,
+            help=f"LiteLLM API mode for the {role} role",
+        )
+        parser.add_argument(
             f"--{role}-api-base",
             dest=f"{role}_api_base",
             default=None,
@@ -223,6 +230,19 @@ def _add_provider_flags(parser: argparse.ArgumentParser) -> None:
             dest=f"{role}_api_version",
             default=None,
             help=f"Optional API version for the {role} role",
+        )
+        parser.add_argument(
+            f"--{role}-reasoning-effort",
+            dest=f"{role}_reasoning_effort",
+            default=None,
+            help=f"Responses API reasoning effort for the {role} role",
+        )
+        parser.add_argument(
+            f"--{role}-verbosity",
+            dest=f"{role}_verbosity",
+            choices=["low", "medium", "high"],
+            default=None,
+            help=f"Responses API text verbosity for the {role} role",
         )
 
     parser.add_argument("--temperature", type=float, default=None, help="Override temperature")

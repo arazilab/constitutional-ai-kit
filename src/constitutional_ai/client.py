@@ -97,6 +97,31 @@ def _content_to_text(content: Any) -> str:
     return str(content or "").strip()
 
 
+def _response_output_to_text(raw: dict[str, Any]) -> str:
+    """Normalize Responses API output into a user-facing string."""
+    output_text = raw.get("output_text")
+    if isinstance(output_text, str) and output_text.strip():
+        return output_text.strip()
+
+    chunks: list[str] = []
+    output = raw.get("output")
+    if isinstance(output, list):
+        for item in output:
+            if not isinstance(item, dict):
+                continue
+            content = item.get("content")
+            if isinstance(content, list):
+                for content_item in content:
+                    if not isinstance(content_item, dict):
+                        continue
+                    text = content_item.get("text")
+                    if isinstance(text, str):
+                        chunks.append(text)
+            elif isinstance(content, str):
+                chunks.append(content)
+    return "".join(chunks).strip()
+
+
 def _usage_from_response(raw: dict[str, Any]) -> UsageStats:
     """Extract normalized usage information from a LiteLLM response."""
     return UsageStats.from_mapping(raw.get("usage") if isinstance(raw, dict) else None)
@@ -148,6 +173,70 @@ def _build_completion_kwargs(
     return kwargs
 
 
+def _build_responses_kwargs(
+    *,
+    endpoint: ModelSettings,
+    credentials: ProviderCredentials,
+    messages: list[dict[str, str]],
+    temperature: float,
+    max_tokens: int,
+    timeout_ms: int,
+) -> dict[str, Any]:
+    """Build one LiteLLM Responses API call payload."""
+    model_name = build_litellm_model(endpoint.provider, endpoint.model)
+    kwargs: dict[str, Any] = {
+        "model": model_name,
+        "input": messages,
+        "temperature": temperature,
+        "max_output_tokens": max_tokens,
+        "timeout": max(1.0, timeout_ms / 1000.0),
+    }
+
+    api_key = credentials.get_for_provider(endpoint.provider)
+    if api_key:
+        kwargs["api_key"] = api_key
+    if endpoint.api_base:
+        kwargs["api_base"] = _normalize_runtime_api_base(endpoint.provider, endpoint.api_base)
+    if endpoint.api_version:
+        kwargs["api_version"] = endpoint.api_version
+    if endpoint.reasoning_effort:
+        kwargs["reasoning"] = {"effort": endpoint.reasoning_effort}
+    if endpoint.verbosity:
+        kwargs["text"] = {"verbosity": endpoint.verbosity}
+    return kwargs
+
+
+def _unsupported_response_parameter(error_text: str, kwargs: dict[str, Any]) -> str:
+    """Identify the configured parameter most likely rejected by the provider."""
+    lowered = error_text.lower()
+    candidates = [
+        ("reasoning_effort", "reasoning"),
+        ("verbosity", "verbosity"),
+        ("temperature", "temperature"),
+        ("max_tokens", "max_output_tokens"),
+        ("api_base", "api_base"),
+        ("api_version", "api_version"),
+    ]
+    for name, wire_name in candidates:
+        if wire_name in lowered:
+            return name
+    if "reasoning" in kwargs:
+        return "reasoning_effort"
+    if "text" in kwargs:
+        return "verbosity"
+    return "unknown"
+
+
+def _raise_litellm_error(*, exc: Exception, endpoint: ModelSettings, model_name: str, kwargs: dict[str, Any]) -> None:
+    """Raise a model/API-mode scoped LiteLLM error."""
+    if endpoint.api_mode == "responses":
+        parameter = _unsupported_response_parameter(str(exc), kwargs)
+        raise LiteLLMAPIError(
+            f"LiteLLM request failed for model '{model_name}' using api_mode 'responses' with parameter '{parameter}': {exc}"
+        ) from exc
+    raise LiteLLMAPIError(str(exc)) from exc
+
+
 @contextmanager
 def _temporary_provider_environment(endpoint: ModelSettings, credentials: ProviderCredentials) -> Iterator[None]:
     """Temporarily set env vars expected by LiteLLM model-discovery helpers."""
@@ -190,33 +279,51 @@ def chat_completion(
     max_tokens: int,
     timeout_ms: int,
 ) -> CompletionResult:
-    """Call LiteLLM `completion()` and return normalized content plus usage."""
-    kwargs = _build_completion_kwargs(
-        endpoint=endpoint,
-        credentials=credentials,
-        messages=messages,
-        temperature=temperature,
-        max_tokens=max_tokens,
-        timeout_ms=timeout_ms,
-    )
+    """Call LiteLLM and return normalized content plus usage."""
+    if endpoint.api_mode == "responses":
+        kwargs = _build_responses_kwargs(
+            endpoint=endpoint,
+            credentials=credentials,
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            timeout_ms=timeout_ms,
+        )
+        call_name = "responses"
+    else:
+        kwargs = _build_completion_kwargs(
+            endpoint=endpoint,
+            credentials=credentials,
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            timeout_ms=timeout_ms,
+        )
+        call_name = "completion"
+
     if _debug_enabled():
         print(
-            f"[constitutional_ai.debug] completion provider={endpoint.provider} model={kwargs['model']}",
+            f"[constitutional_ai.debug] {call_name} provider={endpoint.provider} model={kwargs['model']}",
             file=sys.stderr,
         )
 
     try:
-        response = completion(**kwargs)
+        response = litellm.responses(**kwargs) if endpoint.api_mode == "responses" else completion(**kwargs)
     except Exception as exc:  # noqa: BLE001
-        raise LiteLLMAPIError(str(exc)) from exc
+        _raise_litellm_error(exc=exc, endpoint=endpoint, model_name=str(kwargs["model"]), kwargs=kwargs)
 
     raw = _to_plain_dict(response)
-    try:
-        choice = raw["choices"][0]
-        message = choice["message"]
-        content = _content_to_text(message.get("content"))
-    except (KeyError, IndexError, TypeError) as exc:
-        raise LiteLLMAPIError("LiteLLM response did not include choices[0].message.content.") from exc
+    if endpoint.api_mode == "responses":
+        content = _response_output_to_text(raw)
+        if not content:
+            raise LiteLLMAPIError("LiteLLM Responses API output was empty.")
+    else:
+        try:
+            choice = raw["choices"][0]
+            message = choice["message"]
+            content = _content_to_text(message.get("content"))
+        except (KeyError, IndexError, TypeError) as exc:
+            raise LiteLLMAPIError("LiteLLM response did not include choices[0].message.content.") from exc
 
     if not content:
         raise LiteLLMAPIError("LiteLLM response content was empty.")
