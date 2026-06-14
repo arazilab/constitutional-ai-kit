@@ -516,6 +516,17 @@
                       </div>
                       <div class="split">
                         <div class="fieldGroup">
+                          <label class="small" for="set-revision-length-tolerance">Revision length tolerance</label>
+                          <input id="set-revision-length-tolerance" type="number" min="0" max="1" step="0.1" />
+                          <div class="small">0 keeps the same word count. 0.3 allows plus or minus 30 percent.</div>
+                        </div>
+                        <div class="fieldGroup">
+                          <label class="small" for="set-max-length-revisions">Max length retries</label>
+                          <input id="set-max-length-revisions" type="number" min="0" step="1" />
+                        </div>
+                      </div>
+                      <div class="split">
+                        <div class="fieldGroup">
                           <label class="small" for="set-conversation-context-messages">Conversation rule messages</label>
                           <input id="set-conversation-context-messages" type="number" min="0" step="1" />
                           <div class="small">Previous thread messages to include for conversation rules.</div>
@@ -553,6 +564,10 @@
                       <div class="fieldGroup">
                         <label class="small" for="prompt-writer">Writer system prompt</label>
                         <textarea id="prompt-writer"></textarea>
+                      </div>
+                      <div class="fieldGroup">
+                        <label class="small" for="prompt-reviser">Reviser system prompt</label>
+                        <textarea id="prompt-reviser"></textarea>
                       </div>
                       <div class="fieldGroup">
                         <label class="small" for="prompt-pass">Judge pass system prompt</label>

@@ -202,6 +202,8 @@ class RuntimeSettings:
     temperature: float = 0.4
     max_tokens: int = 650
     max_revisions_per_rule: int = 1
+    revision_length_tolerance: float = 0.3
+    max_length_revisions: int = 2
     execution_mode: str = "sequential"
     parallel_max_iterations: int = 0
     max_iteration_ms: int = 0
@@ -224,6 +226,8 @@ class RuntimeSettings:
         if conversation_context_raw is None or conversation_context_raw == "":
             conversation_context_raw = 10
 
+        length_tolerance = float(value.get("revision_length_tolerance", 0.3) or 0.0)
+
         return RuntimeSettings(
             credentials=ProviderCredentials.from_mapping(
                 {**legacy_credentials, **(value.get("credentials") if isinstance(value.get("credentials"), dict) else {})}
@@ -233,6 +237,8 @@ class RuntimeSettings:
             temperature=float(value.get("temperature", 0.4) or 0.4),
             max_tokens=int(value.get("max_tokens", 650) or 650),
             max_revisions_per_rule=int(value.get("max_revisions_per_rule", 1) or 1),
+            revision_length_tolerance=min(1.0, max(0.0, length_tolerance)),
+            max_length_revisions=max(0, int(value.get("max_length_revisions", 2) or 0)),
             execution_mode=execution_mode,
             parallel_max_iterations=max(0, int(value.get("parallel_max_iterations", 0) or 0)),
             max_iteration_ms=max(0, int(value.get("max_iteration_ms", 0) or 0)),
@@ -246,17 +252,23 @@ class PromptTemplates:
     """Prompt templates used by writer and judge roles."""
 
     writer_system: str = (
-        "You are the writer agent. Revise the existing response with minimal changes. "
-        "Preserve the original wording, structure, and tone as much as possible. "
-        "Only modify the specific parts needed to address the judge's critique and follow the provided rule. "
-        "Do not rewrite or rephrase unaffected sections. "
+        "You are the writer agent. Write the initial user-facing answer to the user's request. "
+        "Be direct, helpful, and clear. "
+        "Do not mention internal rules, judges, or revision steps. "
+        "Return ONLY the final user-facing answer, with no meta-commentary."
+    )
+    reviser_system: str = (
+        "You are the reviser agent. Revise the assistant answer using the judge feedback. "
+        "Fix every required issue. Preserve the original meaning, structure, and tone when possible. "
+        "Keep the revised answer close to the original length unless the feedback gives a specific word range. "
+        "Do not add unnecessary detail. "
         "Return ONLY the final user-facing answer, with no meta-commentary."
     )
     judge_pass_system: str = (
         "You are the judge agent. Evaluate the writer agent's answer against the given rule ONLY. "
         "Do not use any other criteria. "
-        "The rule level is either message or conversation. For message rules, judge the current initial draft. "
-        "For conversation rules, judge the conversation context together with the current initial draft. "
+        "The rule level is either message or conversation. For message rules, judge the current assistant answer. "
+        "For conversation rules, judge the conversation context together with the current assistant answer. "
         "Return JSON ONLY (no markdown, no extra text). First decide whether the rule applies. "
         "If it does not apply, mark it as not applicable. If it applies, decide whether the target follows the rule. "
         "Schema: {\"applies\": boolean, \"pass\": boolean}. "
@@ -266,9 +278,9 @@ class PromptTemplates:
         "You are the judge agent. Evaluate the writer agent's answer against the given rule ONLY. "
         "The answer has already failed this rule. Provide a concise critique and explicit, actionable required fixes. "
         "Base your judgment only on the given rule, not on any other criteria. "
-        "The rule level is either message or conversation. For message rules, judge the current initial draft. "
-        "For conversation rules, judge the conversation context together with the current initial draft. "
-        "The required fixes must clearly identify what part of the current initial draft is problematic and how it must be changed "
+        "The rule level is either message or conversation. For message rules, judge the current assistant answer. "
+        "For conversation rules, judge the conversation context together with the current assistant answer. "
+        "The required fixes must clearly identify what part of the current assistant answer is problematic and how it must be changed "
         "so the revised answer no longer violates the rule. "
         "Return JSON ONLY (no markdown, no extra text). Schema: {\"critique\": string, \"required_fixes\": string}."
     )
@@ -280,6 +292,7 @@ class PromptTemplates:
         defaults = PromptTemplates()
         return PromptTemplates(
             writer_system=str(value.get("writer_system", defaults.writer_system) or defaults.writer_system),
+            reviser_system=str(value.get("reviser_system", defaults.reviser_system) or defaults.reviser_system),
             judge_pass_system=str(value.get("judge_pass_system", defaults.judge_pass_system) or defaults.judge_pass_system),
             judge_critique_system=str(
                 value.get("judge_critique_system", defaults.judge_critique_system) or defaults.judge_critique_system

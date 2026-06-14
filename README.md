@@ -94,6 +94,7 @@ The GUI keeps one top-level `Settings` tab and uses an internal left navigation 
 - writer model
 - judge model
 - runtime parameters
+- revision length controls
 - system prompts
 
 When LiteLLM supports provider-side model discovery, the GUI uses a dropdown populated from `get_valid_models(check_provider_endpoint=True)`. Otherwise it falls back to manual text entry.
@@ -143,6 +144,8 @@ constitutional-ai config set --key settings.writer.model --value claude-sonnet-4
 constitutional-ai config set --key settings.judge.provider --value openai
 constitutional-ai config set --key settings.judge.model --value gpt-4o-mini
 constitutional-ai config set --key settings.temperature --json-value 0.2
+constitutional-ai config set --key settings.revision_length_tolerance --json-value 0.3
+constitutional-ai config set --key settings.max_length_revisions --json-value 2
 constitutional-ai config set --key settings.credentials.openai_api_key --value "sk-..."
 ```
 
@@ -177,6 +180,8 @@ Config shape:
     "temperature": 0.4,
     "max_tokens": 650,
     "max_revisions_per_rule": 1,
+    "revision_length_tolerance": 0.3,
+    "max_length_revisions": 2,
     "execution_mode": "sequential",
     "parallel_max_iterations": 0,
     "max_iteration_ms": 0,
@@ -186,6 +191,7 @@ Config shape:
   "rules": ["[message] ...", "[conversation] ..."],
   "prompts": {
     "writer_system": "...",
+    "reviser_system": "...",
     "judge_pass_system": "...",
     "judge_critique_system": "..."
   }
@@ -198,6 +204,9 @@ Notes:
 - Environment variables override saved credentials for the matching provider.
 - `api_base` is optional and works for custom endpoints or local servers.
 - Writer and judge are configured independently.
+- Writer creates the first draft. Reviser edits later drafts using judge feedback.
+- `revision_length_tolerance` is clamped from 0 to 1. A value of 0.3 means the revised answer must stay within plus or minus 30 percent of the first draft word count.
+- `max_length_revisions` limits extra retries used only to fix word count.
 
 ## Examples
 
@@ -211,10 +220,10 @@ See [examples](./examples):
 
 ## Notes
 
-- Turn transcripts include run-stage events, token usage, duration, judge critiques, and required fixes.
+- Turn transcripts include run-stage events, token usage, duration, judge critiques, required fixes, and reviser drafts.
 - `max_iteration_ms` can stop long runs and return the latest revision.
 - Rules without `[message]` or `[conversation]` are treated as message rules.
-- Conversation rules use `conversation_context_messages` previous thread messages plus the current initial draft.
+- Conversation rules use `conversation_context_messages` previous thread messages plus the current assistant answer.
 - The engine no longer blocks execution on provider-side model listing; manual model entry works for unsupported providers and local models.
 - Do not commit API keys. The tracked default config has been cleaned to remove embedded credentials.
 

@@ -5,6 +5,8 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import json
+import math
+import re
 import time
 from typing import Any, Callable, Literal
 
@@ -79,11 +81,11 @@ def _judge_target_for_prompt(
                 "Conversation context (oldest -> newest):",
                 thread_text,
                 "",
-                "Current initial draft from writer:",
+                "Current assistant answer:",
                 current,
                 "",
-                "Judge the conversation context together with the current initial draft.",
-                "Give feedback only about how the current initial draft should change.",
+                "Judge the conversation context together with the current assistant answer.",
+                "Give feedback only about how the current assistant answer should change.",
             ]
         )
     return "\n".join(
@@ -93,11 +95,11 @@ def _judge_target_for_prompt(
             "Latest user message:",
             user_text,
             "",
-            "Current initial draft from writer:",
+            "Current assistant answer:",
             current,
             "",
-            "Judge only the current initial draft.",
-            "Give feedback only about how the current initial draft should change.",
+            "Judge only the current assistant answer.",
+            "Give feedback only about how the current assistant answer should change.",
         ]
     )
 
@@ -105,6 +107,51 @@ def _judge_target_for_prompt(
 def _collect_message_list(thread_messages: list[ChatMessage]) -> list[dict[str, str]]:
     """Convert internal messages to OpenAI messages format."""
     return [msg.to_openai() for msg in thread_messages]
+
+
+def _word_count(text: str) -> int:
+    """Count words for revision length checks."""
+    return len(re.findall(r"\b[\w'-]+\b", text))
+
+
+def _length_bounds(initial_text: str, tolerance: float) -> tuple[int, int, int]:
+    """Return original, minimum, and maximum word counts for a revision."""
+    original_count = _word_count(initial_text)
+    allowed = min(1.0, max(0.0, float(tolerance)))
+    minimum = max(0, math.floor(original_count * (1.0 - allowed)))
+    maximum = max(minimum, math.ceil(original_count * (1.0 + allowed)))
+    return original_count, minimum, maximum
+
+
+def _length_requirement_text(initial_text: str, tolerance: float) -> str:
+    """Build feedback text that tells the reviser the allowed word-count range."""
+    original_count, minimum, maximum = _length_bounds(initial_text, tolerance)
+    return (
+        f"Length requirement: the initial AI response has {original_count} words. "
+        f"The revised answer must be between {minimum} and {maximum} words."
+    )
+
+
+def _is_within_length_range(text: str, initial_text: str, tolerance: float) -> bool:
+    """Return True when text is inside the configured revision length range."""
+    _, minimum, maximum = _length_bounds(initial_text, tolerance)
+    count = _word_count(text)
+    return minimum <= count <= maximum
+
+
+def _length_retry_feedback(text: str, initial_text: str, tolerance: float) -> str:
+    """Build feedback for an additional length-only revision."""
+    _, minimum, maximum = _length_bounds(initial_text, tolerance)
+    count = _word_count(text)
+    if count < minimum:
+        return (
+            f"The revised answer is too short at {count} words. "
+            f"Revise it to be between {minimum} and {maximum} words while preserving the judge fixes."
+        )
+    return (
+        f"The revised answer is too long at {count} words. "
+        f"Revise it to be between {minimum} and {maximum} words while preserving the judge fixes."
+    )
 
 
 def _judge_pass_for_rule(
@@ -204,7 +251,7 @@ def _judge_critique_for_rule(
     return critique, required_fixes, critique_raw, critique_res.usage
 
 
-def _writer_revision(
+def _reviser_revision(
     *,
     endpoint: Any,
     credentials: Any,
@@ -218,7 +265,7 @@ def _writer_revision(
     critique: str,
     required_fixes: str,
 ) -> tuple[str, UsageStats]:
-    """Ask writer to revise current answer from critique/fix guidance."""
+    """Ask the reviser to update the answer from judge feedback."""
     revision = chat_completion(
         endpoint=endpoint,
         credentials=credentials,
@@ -233,10 +280,14 @@ def _writer_revision(
                         "",
                         "Conversation thread (oldest -> newest):",
                         thread_text,
-                        "",
-                        "Current draft answer:",
-                        current,
-                        "",
+                    ]
+                ),
+            },
+            {"role": "assistant", "content": current},
+            {
+                "role": "user",
+                "content": "\n".join(
+                    [
                         "Judge critique:",
                         critique or "(No critique provided.)",
                         "",
@@ -333,6 +384,7 @@ def run_constitutional_turn(
         timeout_ms=settings.timeout_ms,
     )
     current = initial.content.strip()
+    initial_response = current
     turn.writer_drafts.append(
         WriterDraft(
             at=now_iso(),
@@ -357,6 +409,110 @@ def run_constitutional_turn(
             user_text=user_text,
             current=current,
         )
+
+    def revise_current(
+        *,
+        current_text: str,
+        critique: str,
+        required_fixes: str,
+        iteration: int | None,
+        rule_index: int | None = None,
+        rule: str | None = None,
+    ) -> str:
+        """Revise an answer and enforce the configured length range."""
+        length_requirement = _length_requirement_text(initial_response, settings.revision_length_tolerance)
+        feedback_parts = [required_fixes or "(No required fixes provided.)"]
+        if length_requirement not in feedback_parts[0]:
+            feedback_parts.append(length_requirement)
+        revision, revision_usage = _reviser_revision(
+            endpoint=settings.writer,
+            credentials=settings.credentials,
+            timeout_ms=settings.timeout_ms,
+            temperature=settings.temperature,
+            max_tokens=settings.max_tokens,
+            system_prompt=prompts.reviser_system,
+            user_text=user_text,
+            thread_text=thread_text,
+            current=current_text,
+            critique=critique,
+            required_fixes="\n".join(feedback_parts),
+        )
+        turn.writer_drafts.append(
+            WriterDraft(
+                at=now_iso(),
+                kind="revision",
+                content=revision,
+                iteration=iteration,
+                rule_index=rule_index,
+                rule=rule,
+                based_on_critique=critique,
+                usage=revision_usage,
+            )
+        )
+        turn.usage.add(revision_usage)
+
+        length_attempts = 0
+        while (
+            not _is_within_length_range(revision, initial_response, settings.revision_length_tolerance)
+            and length_attempts < settings.max_length_revisions
+        ):
+            if should_halt():
+                break
+            length_attempts += 1
+            length_feedback = _length_retry_feedback(revision, initial_response, settings.revision_length_tolerance)
+            add_event(
+                stage="revision_length_retry_started",
+                message=length_feedback,
+                rule_index=rule_index,
+                rule=rule,
+                iteration=iteration,
+            )
+            revision, revision_usage = _reviser_revision(
+                endpoint=settings.writer,
+                credentials=settings.credentials,
+                timeout_ms=settings.timeout_ms,
+                temperature=settings.temperature,
+                max_tokens=settings.max_tokens,
+                system_prompt=prompts.reviser_system,
+                user_text=user_text,
+                thread_text=thread_text,
+                current=revision,
+                critique=critique,
+                required_fixes="\n".join([*feedback_parts, length_feedback]),
+            )
+            turn.writer_drafts.append(
+                WriterDraft(
+                    at=now_iso(),
+                    kind="revision",
+                    content=revision,
+                    iteration=iteration,
+                    rule_index=rule_index,
+                    rule=rule,
+                    based_on_critique="\n\n".join([critique, length_feedback]).strip(),
+                    usage=revision_usage,
+                )
+            )
+            turn.usage.add(revision_usage)
+            add_event(
+                stage="revision_length_retry_completed",
+                message="Length retry complete.",
+                rule_index=rule_index,
+                rule=rule,
+                iteration=iteration,
+            )
+
+        if not _is_within_length_range(revision, initial_response, settings.revision_length_tolerance):
+            add_event(
+                stage="revision_length_limit_reached",
+                message=(
+                    f"Reached max_length_revisions={settings.max_length_revisions}. "
+                    "Returning latest revision."
+                ),
+                rule_index=rule_index,
+                rule=rule,
+                iteration=iteration,
+            )
+        return revision
 
     if settings.execution_mode == "parallel":
         add_event(stage="parallel_started", message="Running in parallel mode.")
@@ -455,7 +611,9 @@ def run_constitutional_turn(
                 critique, required_fixes, critique_raw, critique_usage = critique_results[pos]
                 check = checks_for_round[rule_index]
                 check.critique = critique
-                check.required_fixes = required_fixes
+                check.required_fixes = "\n".join(
+                    [required_fixes, _length_requirement_text(initial_response, settings.revision_length_tolerance)]
+                )
                 check.critique_raw = critique_raw
                 check.critique_usage = critique_usage
                 turn.usage.add(critique_usage)
@@ -484,32 +642,14 @@ def run_constitutional_turn(
                 ]
             )
 
-            add_event(stage="parallel_revision_started", message="Applying combined writer revision.", iteration=revision_rounds)
-            current, revision_usage = _writer_revision(
-                endpoint=settings.writer,
-                credentials=settings.credentials,
-                timeout_ms=settings.timeout_ms,
-                temperature=settings.temperature,
-                max_tokens=settings.max_tokens,
-                system_prompt=prompts.writer_system,
-                user_text=user_text,
-                thread_text=thread_text,
-                current=current,
+            add_event(stage="parallel_revision_started", message="Applying combined reviser revision.", iteration=revision_rounds)
+            current = revise_current(
+                current_text=current,
                 critique=combined_critique,
                 required_fixes=combined_required_fixes,
+                iteration=revision_rounds,
             )
-            turn.writer_drafts.append(
-                WriterDraft(
-                    at=now_iso(),
-                    kind="revision",
-                    content=current,
-                    iteration=revision_rounds,
-                    based_on_critique=combined_critique,
-                    usage=revision_usage,
-                )
-            )
-            turn.usage.add(revision_usage)
-            add_event(stage="parallel_revision_completed", message="Combined writer revision complete.", iteration=revision_rounds)
+            add_event(stage="parallel_revision_completed", message="Combined reviser revision complete.", iteration=revision_rounds)
             revision_rounds += 1
     else:
         add_event(stage="sequential_started", message="Running in sequential mode.")
@@ -549,6 +689,9 @@ def run_constitutional_turn(
                         rule=rule_spec.text,
                         rule_level=rule_spec.level,
                         judge_target_text=judge_target_text(rule_spec.level),
+                    )
+                    required_fixes = "\n".join(
+                        [required_fixes, _length_requirement_text(initial_response, settings.revision_length_tolerance)]
                     )
                     turn.usage.add(critique_usage)
 
@@ -609,32 +752,14 @@ def run_constitutional_turn(
                     rule_index=rule_index,
                     rule=rule,
                 )
-                current, revision_usage = _writer_revision(
-                    endpoint=settings.writer,
-                    credentials=settings.credentials,
-                    timeout_ms=settings.timeout_ms,
-                    temperature=settings.temperature,
-                    max_tokens=settings.max_tokens,
-                    system_prompt=prompts.writer_system,
-                    user_text=user_text,
-                    thread_text=thread_text,
-                    current=current,
+                current = revise_current(
+                    current_text=current,
                     critique=check.critique,
                     required_fixes=check.required_fixes,
+                    iteration=revisions_for_rule,
+                    rule_index=rule_index,
+                    rule=rule,
                 )
-                turn.writer_drafts.append(
-                    WriterDraft(
-                        at=now_iso(),
-                        kind="revision",
-                        iteration=revisions_for_rule,
-                        rule_index=rule_index,
-                        rule=rule,
-                        content=current,
-                        based_on_critique=check.critique,
-                        usage=revision_usage,
-                    )
-                )
-                turn.usage.add(revision_usage)
                 add_event(
                     stage="sequential_revision_completed",
                     message=f"Revision complete for rule {rule_index + 1}.",

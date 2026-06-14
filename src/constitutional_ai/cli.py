@@ -71,6 +71,10 @@ def _apply_common_runtime_overrides(args: argparse.Namespace) -> dict[str, Any]:
         settings["temperature"] = args.temperature
     if args.max_tokens is not None:
         settings["max_tokens"] = args.max_tokens
+    if args.revision_length_tolerance is not None:
+        settings["revision_length_tolerance"] = args.revision_length_tolerance
+    if args.max_length_revisions is not None:
+        settings["max_length_revisions"] = args.max_length_revisions
     if args.timeout_ms is not None:
         settings["timeout_ms"] = args.timeout_ms
 
@@ -223,6 +227,18 @@ def _add_provider_flags(parser: argparse.ArgumentParser) -> None:
 
     parser.add_argument("--temperature", type=float, default=None, help="Override temperature")
     parser.add_argument("--max-tokens", type=int, default=None, help="Override max tokens")
+    parser.add_argument(
+        "--revision-length-tolerance",
+        type=float,
+        default=None,
+        help="Allowed revision word-count change from 0 to 1",
+    )
+    parser.add_argument(
+        "--max-length-revisions",
+        type=int,
+        default=None,
+        help="Maximum length-only revision retries",
+    )
     parser.add_argument("--timeout-ms", type=int, default=None, help="Override request timeout in milliseconds")
 
 

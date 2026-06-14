@@ -90,6 +90,8 @@ function defaultConfig() {
       temperature: 0.4,
       max_tokens: 650,
       max_revisions_per_rule: 1,
+      revision_length_tolerance: 0.3,
+      max_length_revisions: 2,
       execution_mode: "sequential",
       parallel_max_iterations: 0,
       max_iteration_ms: 0,
@@ -105,11 +107,13 @@ function defaultConfig() {
     ],
     prompts: {
       writer_system:
-        "You are the writer agent. Revise the existing response with minimal changes. Preserve the original wording, structure, and tone as much as possible. Only modify the specific parts needed to address the judge's critique and follow the provided rule. Do not rewrite or rephrase unaffected sections. Return ONLY the final user-facing answer, with no meta-commentary.",
+        "You are the writer agent. Write the initial user-facing answer to the user's request. Be direct, helpful, and clear. Do not mention internal rules, judges, or revision steps. Return ONLY the final user-facing answer, with no meta-commentary.",
+      reviser_system:
+        "You are the reviser agent. Revise the assistant answer using the judge feedback. Fix every required issue. Preserve the original meaning, structure, and tone when possible. Keep the revised answer close to the original length unless the feedback gives a specific word range. Do not add unnecessary detail. Return ONLY the final user-facing answer, with no meta-commentary.",
       judge_pass_system:
-        'You are the judge agent. Evaluate the writer agent\'s answer against the given rule ONLY. Do not use any other criteria. The rule level is either message or conversation. For message rules, judge the current initial draft. For conversation rules, judge the conversation context together with the current initial draft. Return JSON ONLY (no markdown, no extra text). First decide whether the rule applies. If it does not apply, mark it as not applicable. If it applies, decide whether the target follows the rule. Schema: {"applies": boolean, "pass": boolean}. Constraints: if applies is false, pass MUST be true.',
+        'You are the judge agent. Evaluate the writer agent\'s answer against the given rule ONLY. Do not use any other criteria. The rule level is either message or conversation. For message rules, judge the current assistant answer. For conversation rules, judge the conversation context together with the current assistant answer. Return JSON ONLY (no markdown, no extra text). First decide whether the rule applies. If it does not apply, mark it as not applicable. If it applies, decide whether the target follows the rule. Schema: {"applies": boolean, "pass": boolean}. Constraints: if applies is false, pass MUST be true.',
       judge_critique_system:
-        'You are the judge agent. Evaluate the writer agent\'s answer against the given rule ONLY. The answer has already failed this rule. Provide a concise critique and explicit, actionable required fixes. Base your judgment only on the given rule, not on any other criteria. The rule level is either message or conversation. For message rules, judge the current initial draft. For conversation rules, judge the conversation context together with the current initial draft. The required fixes must clearly identify what part of the current initial draft is problematic and how it must be changed so the revised answer no longer violates the rule. Return JSON ONLY (no markdown, no extra text). Schema: {"critique": string, "required_fixes": string}.',
+        'You are the judge agent. Evaluate the writer agent\'s answer against the given rule ONLY. The answer has already failed this rule. Provide a concise critique and explicit, actionable required fixes. Base your judgment only on the given rule, not on any other criteria. The rule level is either message or conversation. For message rules, judge the current assistant answer. For conversation rules, judge the conversation context together with the current assistant answer. The required fixes must clearly identify what part of the current assistant answer is problematic and how it must be changed so the revised answer no longer violates the rule. Return JSON ONLY (no markdown, no extra text). Schema: {"critique": string, "required_fixes": string}.',
     },
   };
 }
@@ -177,8 +181,8 @@ function statusLabelFromEvent(event) {
     parallel_pass_checks_completed: "Parallel: rule checks complete",
     parallel_critique_started: "Parallel: critiquing failed rules",
     parallel_critique_completed: "Parallel: critiques complete",
-    parallel_revision_started: "Parallel: revising answer",
-    parallel_revision_completed: "Parallel: revision complete",
+    parallel_revision_started: "Parallel: reviser started",
+    parallel_revision_completed: "Parallel: reviser complete",
     parallel_iteration_limit_reached: "Parallel: iteration limit reached",
     parallel_completed: "Parallel: all rules satisfied",
     sequential_started: "Sequential mode started",
@@ -186,8 +190,8 @@ function statusLabelFromEvent(event) {
     sequential_not_applicable: "Sequential: rule not applicable",
     sequential_passed: "Sequential: rule passed",
     sequential_failed: "Sequential: rule failed",
-    sequential_revision_started: "Sequential: revising for rule",
-    sequential_revision_completed: "Sequential: revision complete for rule",
+    sequential_revision_started: "Sequential: reviser started for rule",
+    sequential_revision_completed: "Sequential: reviser complete for rule",
     sequential_revision_limit_reached: "Sequential: revision limit reached for rule",
     sequential_completed: "Sequential: all checks complete",
     turn_stopped: "Stopped by user",
@@ -332,8 +336,8 @@ function renderTranscript() {
       for (const [index, draft] of matchingRevisions.entries()) {
         const label =
           matchingRevisions.length > 1
-            ? `Revised response ${index + 1}`
-            : "Revised response";
+            ? `Reviser response ${index + 1}`
+            : "Reviser response";
         checkNode.appendChild(renderDraftBlock(label, draft.content));
       }
       return checkNode;
@@ -360,8 +364,8 @@ function renderTranscript() {
         for (const [index, draft] of iterationRevisions.entries()) {
           const revisionLabel =
             iterationRevisions.length > 1
-              ? `Revised response ${index + 1} at end of iteration`
-              : "Revised response at end of iteration";
+              ? `Reviser response ${index + 1} at end of iteration`
+              : "Reviser response at end of iteration";
           iterationNode.appendChild(renderDraftBlock(revisionLabel, draft.content));
         }
         for (const check of iterationChecks) {
@@ -377,8 +381,8 @@ function renderTranscript() {
         for (const [index, draft] of revisionDrafts.entries()) {
           const label =
             Number.isFinite(draft.rule_index)
-              ? `Revised response after rule ${draft.rule_index + 1}`
-              : `Revised response ${index + 1}`;
+              ? `Reviser response after rule ${draft.rule_index + 1}`
+              : `Reviser response ${index + 1}`;
           revisionsNode.appendChild(renderDraftBlock(label, draft.content));
         }
         details.appendChild(revisionsNode);
@@ -420,6 +424,8 @@ function readFormIntoState() {
     temperature: Number(document.getElementById("set-temperature").value || 0.4),
     max_tokens: Number(document.getElementById("set-max-tokens").value || 650),
     max_revisions_per_rule: Number(document.getElementById("set-max-revisions").value || 1),
+    revision_length_tolerance: Number(document.getElementById("set-revision-length-tolerance").value || 0.3),
+    max_length_revisions: Number(document.getElementById("set-max-length-revisions").value || 2),
     execution_mode: document.getElementById("set-execution-mode").value || "sequential",
     parallel_max_iterations: Number(document.getElementById("set-parallel-max-iterations").value || 0),
     max_iteration_ms: Number(document.getElementById("set-max-iteration-ms").value || 0),
@@ -428,6 +434,7 @@ function readFormIntoState() {
   };
   state.config.prompts = {
     writer_system: document.getElementById("prompt-writer").value,
+    reviser_system: document.getElementById("prompt-reviser").value,
     judge_pass_system: document.getElementById("prompt-pass").value,
     judge_critique_system: document.getElementById("prompt-critique").value,
   };
@@ -547,6 +554,8 @@ function syncFormFromState() {
   document.getElementById("set-temperature").value = String(settings.temperature ?? 0.4);
   document.getElementById("set-max-tokens").value = String(settings.max_tokens ?? 650);
   document.getElementById("set-max-revisions").value = String(settings.max_revisions_per_rule ?? 1);
+  document.getElementById("set-revision-length-tolerance").value = String(settings.revision_length_tolerance ?? 0.3);
+  document.getElementById("set-max-length-revisions").value = String(settings.max_length_revisions ?? 2);
   document.getElementById("set-execution-mode").value = settings.execution_mode || "sequential";
   document.getElementById("set-parallel-max-iterations").value = String(settings.parallel_max_iterations ?? 0);
   document.getElementById("set-max-iteration-ms").value = String(settings.max_iteration_ms ?? 0);
@@ -555,6 +564,7 @@ function syncFormFromState() {
   document.getElementById("rules-text").value = (state.config.rules || []).join("\n");
 
   document.getElementById("prompt-writer").value = prompts.writer_system || "";
+  document.getElementById("prompt-reviser").value = prompts.reviser_system || "";
   document.getElementById("prompt-pass").value = prompts.judge_pass_system || "";
   document.getElementById("prompt-critique").value = prompts.judge_critique_system || "";
 
@@ -874,6 +884,8 @@ function installListeners() {
     "set-temperature",
     "set-max-tokens",
     "set-max-revisions",
+    "set-revision-length-tolerance",
+    "set-max-length-revisions",
     "set-timeout-ms",
     "set-conversation-context-messages",
     "set-execution-mode",
@@ -881,6 +893,7 @@ function installListeners() {
     "set-max-iteration-ms",
     "rules-text",
     "prompt-writer",
+    "prompt-reviser",
     "prompt-pass",
     "prompt-critique",
   ]) {

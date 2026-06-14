@@ -50,8 +50,12 @@ run_constitutional_turn(
 <context_1_notes>
 - Generates an initial writer draft.
 - Evaluates rules via judge.
-- Sequential mode evaluates rules one-by-one with per-rule revisions.
-- Parallel mode evaluates all rules in parallel, critiques failing rules in parallel, then performs one combined revision per round.
+- Revisions use the separate reviser system prompt.
+- The reviser receives a phantom chat with the user request, the current assistant answer, judge feedback, and length guidance.
+- Sequential mode evaluates rules one-by-one with per-rule reviser calls.
+- Parallel mode evaluates all rules in parallel, critiques failing rules in parallel, then performs one combined reviser call per round.
+- Revision length is checked against the first draft word count using `revision_length_tolerance`.
+- Length-only retries are capped by `max_length_revisions`.
 - Returns structured transcript data in `writer.drafts`, `judge.checks`, `run.events`, `usage`, `duration_ms`, and `final`.
 - Does not require provider-side model listing before a run; unsupported providers and local models can still run through manual model entry.
 </context_1_notes>
@@ -81,6 +85,7 @@ update_config_value(path: str | Path | None, key_path: str, value: Any) -> Path
   - separate writer endpoint settings
   - separate judge endpoint settings
   - runtime parameters such as temperature, token limit, execution mode, and time budget
+  - revision length controls, `revision_length_tolerance` and `max_length_revisions`
 - Environment variables override saved credentials for the matching provider.
 - `api_base` is optional and supports custom endpoints and local servers.
 </context_2_notes>
@@ -118,6 +123,7 @@ constitutional-ai run --prompt "<text>" [--config PATH] [--rules-file PATH]
                       [--openai-api-key KEY] [--anthropic-api-key KEY] ...
                       [--execution-mode sequential|parallel]
                       [--parallel-max-iterations N] [--max-iteration-ms MS]
+                      [--revision-length-tolerance FLOAT] [--max-length-revisions N]
                       [--temperature FLOAT] [--max-tokens N] [--timeout-ms MS]
                       [--show-metrics] [--json]
 
@@ -156,6 +162,7 @@ POST /api/turn
 
 <context_5_notes>
 - The GUI has one `Settings` tab with internal left-nav sections: credentials, writer model, judge model, parameters, and system prompts.
+- Parameters include revision length tolerance and maximum length retries.
 - `GET /api/config` returns redacted config plus credential source metadata.
 - `POST /api/config` merges and persists config updates.
 - `POST /api/turn-stream` streams run-stage events and the final turn result.
@@ -190,7 +197,7 @@ list_models(
 </context_6_function>
 
 <context_6_notes>
-- `chat_completion()` is the shared LiteLLM call path for writer, judge, and server test requests.
+- `chat_completion()` is the shared LiteLLM call path for writer, reviser, judge, and server test requests.
 - `list_models()` uses LiteLLM `get_valid_models(check_provider_endpoint=True, custom_llm_provider=...)` when supported.
 - GUI falls back to manual text entry when model discovery is unsupported or returns no models.
 - Never log or return raw credentials.
