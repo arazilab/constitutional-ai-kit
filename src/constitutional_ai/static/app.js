@@ -83,6 +83,7 @@ function defaultConfig() {
         api_version: "",
         reasoning_effort: "",
         verbosity: "",
+        supports_temperature: true,
       },
       judge: {
         provider: "openai",
@@ -92,6 +93,7 @@ function defaultConfig() {
         api_version: "",
         reasoning_effort: "",
         verbosity: "",
+        supports_temperature: true,
       },
       temperature: 0.4,
       max_tokens: 650,
@@ -423,6 +425,7 @@ function readFormIntoState() {
       api_version: document.getElementById(`${role}-api-version`).value.trim(),
       reasoning_effort: document.getElementById(`${role}-reasoning-effort`).value.trim(),
       verbosity: document.getElementById(`${role}-verbosity`).value.trim(),
+      supports_temperature: document.getElementById(`${role}-supports-temperature`).value === "true",
     };
   };
 
@@ -559,12 +562,16 @@ function syncFormFromState() {
   document.getElementById("writer-api-version").value = settings.writer?.api_version || "";
   document.getElementById("writer-reasoning-effort").value = settings.writer?.reasoning_effort || "";
   document.getElementById("writer-verbosity").value = settings.writer?.verbosity || "";
+  document.getElementById("writer-supports-temperature").value =
+    settings.writer?.supports_temperature === false ? "false" : "true";
   document.getElementById("judge-provider").value = settings.judge?.provider || "openai";
   document.getElementById("judge-api-mode").value = settings.judge?.api_mode || "chat";
   document.getElementById("judge-api-base").value = settings.judge?.api_base || "";
   document.getElementById("judge-api-version").value = settings.judge?.api_version || "";
   document.getElementById("judge-reasoning-effort").value = settings.judge?.reasoning_effort || "";
   document.getElementById("judge-verbosity").value = settings.judge?.verbosity || "";
+  document.getElementById("judge-supports-temperature").value =
+    settings.judge?.supports_temperature === false ? "false" : "true";
 
   document.getElementById("set-temperature").value = String(settings.temperature ?? 0.4);
   document.getElementById("set-max-tokens").value = String(settings.max_tokens ?? 650);

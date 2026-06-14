@@ -56,7 +56,16 @@ def _apply_common_runtime_overrides(args: argparse.Namespace) -> dict[str, Any]:
             settings["credentials"][field_name] = value
 
     for role in ["writer", "judge"]:
-        for field_name in ["provider", "model", "api_mode", "api_base", "api_version", "reasoning_effort", "verbosity"]:
+        for field_name in [
+            "provider",
+            "model",
+            "api_mode",
+            "api_base",
+            "api_version",
+            "reasoning_effort",
+            "verbosity",
+            "supports_temperature",
+        ]:
             value = getattr(args, f"{role}_{field_name}", None)
             if value is not None:
                 settings[role][field_name] = value
@@ -243,6 +252,13 @@ def _add_provider_flags(parser: argparse.ArgumentParser) -> None:
             choices=["low", "medium", "high"],
             default=None,
             help=f"Responses API text verbosity for the {role} role",
+        )
+        parser.add_argument(
+            f"--{role}-supports-temperature",
+            dest=f"{role}_supports_temperature",
+            choices=["true", "false"],
+            default=None,
+            help=f"Whether Responses API calls for the {role} role send temperature",
         )
 
     parser.add_argument("--temperature", type=float, default=None, help="Override temperature")

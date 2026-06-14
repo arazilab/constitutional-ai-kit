@@ -74,11 +74,13 @@ constitutional-ai run \
   --writer-api-mode responses \
   --writer-reasoning-effort low \
   --writer-verbosity low \
+  --writer-supports-temperature false \
   --judge-provider openai \
   --judge-model gpt-5.5 \
   --judge-api-mode responses \
   --judge-reasoning-effort low \
-  --judge-verbosity low
+  --judge-verbosity low \
+  --judge-supports-temperature false
 ```
 
 Interactive chat:
@@ -189,7 +191,8 @@ Config shape:
       "api_base": "",
       "api_version": "",
       "reasoning_effort": "",
-      "verbosity": ""
+      "verbosity": "",
+      "supports_temperature": true
     },
     "judge": {
       "provider": "openai",
@@ -198,7 +201,8 @@ Config shape:
       "api_base": "",
       "api_version": "",
       "reasoning_effort": "",
-      "verbosity": ""
+      "verbosity": "",
+      "supports_temperature": true
     },
     "temperature": 0.4,
     "max_tokens": 650,
@@ -233,7 +237,8 @@ Minimal Responses API config:
       "api_base": "",
       "api_version": "",
       "reasoning_effort": "low",
-      "verbosity": "low"
+      "verbosity": "low",
+      "supports_temperature": false
     },
     "judge": {
       "provider": "openai",
@@ -242,7 +247,8 @@ Minimal Responses API config:
       "api_base": "",
       "api_version": "",
       "reasoning_effort": "low",
-      "verbosity": "low"
+      "verbosity": "low",
+      "supports_temperature": false
     },
     "temperature": 0.4,
     "max_tokens": 650,
@@ -259,6 +265,7 @@ Notes:
 - Writer and judge are configured independently.
 - `api_mode` defaults to `chat`, which calls `litellm.completion(...)`.
 - `api_mode` set to `responses` calls `litellm.responses(...)`. It maps `max_tokens` to `max_output_tokens` and can send `reasoning_effort` and `verbosity`.
+- `supports_temperature` controls whether Responses API calls send temperature. OpenAI `gpt-5.5` Responses calls omit temperature automatically.
 - Writer creates the first draft. Reviser edits later drafts using judge feedback.
 - `revision_length_tolerance` is clamped from 0 to 1. A value of 0.3 means the revised answer must stay within plus or minus 30 percent of the first draft word count.
 - `max_length_revisions` limits extra retries used only to fix word count.

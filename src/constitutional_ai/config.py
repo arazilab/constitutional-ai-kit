@@ -96,6 +96,20 @@ def normalize_api_mode(value: Any) -> str:
     return api_mode
 
 
+def normalize_bool(value: Any, *, default: bool) -> bool:
+    """Return a boolean from config-style values."""
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in {"1", "true", "yes", "on"}:
+        return True
+    if text in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"Invalid boolean value: {value}")
+
+
 def build_litellm_model(provider: str, model: str) -> str:
     """Return the actual LiteLLM model string for a provider + model pair."""
     normalized_provider = normalize_provider(provider)
@@ -164,6 +178,7 @@ class ModelSettings:
     api_version: str = ""
     reasoning_effort: str = ""
     verbosity: str = ""
+    supports_temperature: bool = True
 
     @staticmethod
     def from_mapping(value: dict[str, Any] | None, *, default_provider: str = DEFAULT_PROVIDER) -> "ModelSettings":
@@ -177,6 +192,7 @@ class ModelSettings:
             api_version=str(value.get("api_version", "") or "").strip(),
             reasoning_effort=str(value.get("reasoning_effort", "") or "").strip().lower(),
             verbosity=str(value.get("verbosity", "") or "").strip().lower(),
+            supports_temperature=normalize_bool(value.get("supports_temperature"), default=True),
         )
 
     def litellm_model(self) -> str:

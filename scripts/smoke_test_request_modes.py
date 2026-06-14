@@ -53,6 +53,7 @@ def main() -> None:
         assert chat_result.content == "chat ok"
         assert captured_chat["model"] == "openai/gpt-4o-mini"
         assert captured_chat["messages"] == [{"role": "user", "content": "hello"}]
+        assert captured_chat["temperature"] == 0.4
         assert captured_chat["max_tokens"] == 12
         assert "max_output_tokens" not in captured_chat
 
@@ -80,6 +81,43 @@ def main() -> None:
         assert captured_responses["reasoning"] == {"effort": "low"}
         assert captured_responses["text"] == {"verbosity": "low"}
         assert "max_tokens" not in captured_responses
+        assert "temperature" not in captured_responses
+
+        captured_responses.clear()
+        chatty_responses_result = chat_completion(
+            endpoint=ModelSettings(
+                provider="openai",
+                model="gpt-4.1",
+                api_mode="responses",
+                supports_temperature=True,
+            ),
+            credentials=ProviderCredentials(),
+            messages=[{"role": "user", "content": "hello"}],
+            temperature=0.2,
+            max_tokens=14,
+            timeout_ms=1000,
+        )
+        assert chatty_responses_result.content == "responses ok"
+        assert captured_responses["model"] == "openai/gpt-4.1"
+        assert captured_responses["temperature"] == 0.2
+
+        captured_responses.clear()
+        no_temp_result = chat_completion(
+            endpoint=ModelSettings(
+                provider="openai",
+                model="custom-responses-model",
+                api_mode="responses",
+                supports_temperature=False,
+            ),
+            credentials=ProviderCredentials(),
+            messages=[{"role": "user", "content": "hello"}],
+            temperature=0.7,
+            max_tokens=15,
+            timeout_ms=1000,
+        )
+        assert no_temp_result.content == "responses ok"
+        assert captured_responses["model"] == "openai/custom-responses-model"
+        assert "temperature" not in captured_responses
 
         def failing_responses(**kwargs):
             raise RuntimeError("Unsupported parameter: reasoning")

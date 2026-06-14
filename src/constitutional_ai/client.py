@@ -144,6 +144,16 @@ def _normalize_runtime_api_base(provider: str, api_base: str) -> str:
     return urlunparse((parsed.scheme, parsed.netloc, path, "", "", ""))
 
 
+def _responses_temperature_supported(endpoint: ModelSettings) -> bool:
+    """Return True when Responses mode should send temperature."""
+    if not endpoint.supports_temperature:
+        return False
+    model = str(endpoint.model or "").strip().lower()
+    if endpoint.provider == "openai" and model.startswith("gpt-5.5"):
+        return False
+    return True
+
+
 def _build_completion_kwargs(
     *,
     endpoint: ModelSettings,
@@ -187,10 +197,11 @@ def _build_responses_kwargs(
     kwargs: dict[str, Any] = {
         "model": model_name,
         "input": messages,
-        "temperature": temperature,
         "max_output_tokens": max_tokens,
         "timeout": max(1.0, timeout_ms / 1000.0),
     }
+    if _responses_temperature_supported(endpoint):
+        kwargs["temperature"] = temperature
 
     api_key = credentials.get_for_provider(endpoint.provider)
     if api_key:
